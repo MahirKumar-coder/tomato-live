@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS actors (
     token_hash TEXT NOT NULL UNIQUE,
     lat REAL NOT NULL,
     lng REAL NOT NULL,
-    capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0)
+    capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+    seen REAL NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS orders (
@@ -37,5 +38,15 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS offers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL REFERENCES orders(id),
-    state TEXT NOT NULL
+    rider_id INTEGER REFERENCES actors(id),
+    state TEXT NOT NULL,
+    expires REAL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS geo USING rtree(
+    id,
+    minlat,
+    maxlat,
+    minlng,
+    maxlng
 );

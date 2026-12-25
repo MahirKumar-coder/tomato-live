@@ -1,9 +1,11 @@
 from contextlib import contextmanager
 import hashlib
+import math
 import os
 from pathlib import Path
 import secrets
 import sqlite3
+import time
 from typing import Annotated, Generator
 
 from dotenv import load_dotenv
@@ -13,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 load_dotenv()
 
 app = FastAPI(title="Tomato Live")
-DB_PATH = os.getenv("DB_PATH", str(Path(__file__).with_name("tomato.db")))
+DB = os.getenv("DB_PATH", str(Path(__file__).with_name("tomato.db")))
 
 
 class Body(BaseModel):
@@ -35,14 +37,16 @@ class ActorSetup(Body):
 
 @contextmanager
 def db(write: bool = False) -> Generator[sqlite3.Connection, None, None]:
-    path = Path(DB_PATH)
-    if DB_PATH != ":memory:":
+    path = Path(DB)
+    if DB != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    connection = sqlite3.connect(DB_PATH, timeout=10)
+    connection = sqlite3.connect(DB, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     try:
+        if write:
+            connection.execute("BEGIN IMMEDIATE")
         yield connection
         if write:
             connection.commit()
@@ -59,6 +63,33 @@ def init() -> None:
     schema = schema_path.read_text(encoding="utf-8")
     with db(write=True) as connection:
         connection.executescript(schema)
+
+        actor_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(actors)")
+        }
+        if "seen" not in actor_columns:
+            connection.execute(
+                "ALTER TABLE actors ADD COLUMN seen REAL NOT NULL DEFAULT 0"
+            )
+
+        offer_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(offers)")
+        }
+        if "rider_id" not in offer_columns:
+            connection.execute(
+                "ALTER TABLE offers ADD COLUMN rider_id INTEGER REFERENCES actors(id)"
+            )
+        if "expires" not in offer_columns:
+            connection.execute("ALTER TABLE offers ADD COLUMN expires REAL")
+
+        connection.execute(
+            """
+            INSERT OR REPLACE INTO geo(id, minlat, maxlat, minlng, maxlng)
+            SELECT id, lat, lat, lng, lng FROM actors
+            """
+        )
 
 
 def require(condition: object, status_code: int, detail: str) -> None:
@@ -97,6 +128,42 @@ def current_user(
 User = Annotated[tuple[int, str], Depends(current_user)]
 
 
+def ping(connection: sqlite3.Connection, actor_id: int, point: Point) -> None:
+    now = time.time()
+    updated = connection.execute(
+        """
+        UPDATE actors
+        SET lat = ?, lng = ?, seen = ?
+        WHERE id = ? AND role = 'rider'
+        """,
+        (point.lat, point.lng, now, actor_id),
+    )
+    require(updated.rowcount == 1, 404, "Rider not found")
+    connection.execute(
+        """
+        INSERT OR REPLACE INTO geo(id, minlat, maxlat, minlng, maxlng)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (actor_id, point.lat, point.lat, point.lng, point.lng),
+    )
+
+
+def distance(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    earth_radius_km = 6371.0088
+    lat1_rad = math.radians(lat1)
+    lat2_rad = math.radians(lat2)
+    delta_lat = lat2_rad - lat1_rad
+    delta_lng = math.radians(lng2 - lng1)
+
+    haversine = (
+        math.sin(delta_lat / 2) ** 2
+        + math.cos(lat1_rad)
+        * math.cos(lat2_rad)
+        * math.sin(delta_lng / 2) ** 2
+    )
+    return 2 * earth_radius_km * math.asin(math.sqrt(haversine))
+
+
 def _create_actor(
     connection: sqlite3.Connection,
     role: str,
@@ -118,6 +185,12 @@ def _create_actor(
             capacity,
         ),
     )
+    if role == "rider":
+        ping(
+            connection,
+            cursor.lastrowid,
+            Point(lat=lat, lng=lng),
+        )
     return {
         "id": cursor.lastrowid,
         "role": role,
