@@ -97,33 +97,213 @@ def require(condition: object, status_code: int, detail: str) -> None:
         raise HTTPException(status_code=status_code, detail=detail)
 
 
-def current_user(
-    authorization: str = Header(default="", alias="Authorization"),
-) -> tuple[int, str]:
-    scheme, separator, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not separator or not token.strip():
-        raise HTTPException(
-            status_code=401,
-            detail="Bearer token required",
-            headers={"WWW-Authenticate": "Bearer"},
+import jwt
+
+from fastapi.security import HTTPBearer
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as HTTPError
+
+
+KEY = os.environ["JWT_SECRET"]
+
+
+if len(KEY.encode()) < 32:
+
+    raise RuntimeError(
+        "Set a strong JWT_SECRET of at least 32 bytes"
+    )
+
+
+bearer = HTTPBearer(auto_error=False)
+
+
+@app.exception_handler(HTTPError)
+@app.exception_handler(RequestValidationError)
+@app.exception_handler(Exception)
+async def api_error(request, exc):
+
+    code = 500
+
+    message = "Internal server error"
+
+    headers = None
+
+    if isinstance(exc, HTTPError):
+
+        code = exc.status_code
+
+        message = exc.detail
+
+        headers = exc.headers
+
+    elif isinstance(exc, RequestValidationError):
+
+        err = exc.errors()[0]
+
+        code = 422
+
+        message = (
+            ".".join(map(str, err["loc"]))
+            + " "
+            + err["msg"]
         )
 
-    token_hash = hashlib.sha256(token.strip().encode()).hexdigest()
-    with db() as connection:
-        actor = connection.execute(
-            "SELECT id, role FROM actors WHERE token_hash = ?",
-            (token_hash,),
+    return JSONResponse(
+
+        {
+            "error": {
+                "code": code,
+                "message": message
+            }
+        },
+
+        status_code=code,
+
+        headers=headers
+    )
+
+
+def issue_token(uid, role, nonce):
+
+    now = int(time.time())
+
+    return jwt.encode(
+
+        {
+            "sub": str(uid),
+
+            "role": role,
+
+            "jti": nonce,
+
+            "iat": now,
+
+            "exp": now + (
+                900 if role == "admin"
+                else 86400
+            )
+        },
+
+        KEY,
+
+        algorithm="HS256"
+    )
+
+
+def admin_token():
+
+    return issue_token(
+
+        0,
+
+        "admin",
+
+        secrets.token_urlsafe(32)
+    )
+
+
+def current_user(credentials=Depends(bearer)):
+
+    denied = HTTPException(
+
+        401,
+
+        "Invalid or expired token",
+
+        headers={
+            "WWW-Authenticate": "Bearer"
+        }
+    )
+
+    if not credentials:
+
+        raise denied
+
+    try:
+
+        claims = jwt.decode(
+
+            credentials.credentials,
+
+            KEY,
+
+            algorithms=["HS256"],
+
+            options={
+
+                "require": [
+
+                    "sub",
+
+                    "role",
+
+                    "jti",
+
+                    "iat",
+
+                    "exp"
+                ]
+            }
+        )
+
+        uid = int(claims["sub"])
+
+        role = claims["role"]
+
+        digest = hashlib.sha256(
+
+            claims["jti"].encode()
+
+        ).hexdigest()
+
+    except (
+
+        jwt.InvalidTokenError,
+
+        ValueError,
+
+        TypeError,
+
+        AttributeError
+
+    ):
+
+        raise denied
+
+    if uid == 0 and role == "admin":
+
+        return 0, "admin"
+
+    if not 0 < uid < 2**63:
+
+        raise denied
+
+    with db() as c:
+
+        actor = c.execute(
+
+            """
+            SELECT role
+
+            FROM actors
+
+            WHERE id = ?
+
+            AND token_hash = ?
+            """,
+
+            (
+                uid,
+                digest
+            )
         ).fetchone()
 
-    if actor is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid bearer token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    if not actor or actor["role"] != role:
 
-    return actor["id"], actor["role"]
+        raise denied
 
+    return uid, role
 
 User = Annotated[tuple[int, str], Depends(current_user)]
 
@@ -192,13 +372,22 @@ def _create_actor(
             Point(lat=lat, lng=lng),
         )
     return {
-        "id": cursor.lastrowid,
-        "role": role,
-        "token": token,
-        "lat": lat,
-        "lng": lng,
-        "capacity": capacity,
-    }
+    "id": cursor.lastrowid,
+
+    "role": role,
+
+    "token": issue_token(
+        cursor.lastrowid,
+        role,
+        token
+    ),
+
+    "lat": lat,
+
+    "lng": lng,
+
+    "capacity": capacity,
+}
 
 
 @app.post("/api/eval/actors")

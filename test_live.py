@@ -391,28 +391,67 @@ class LiveTests(unittest.TestCase):
 
     def test_admin_delays(self):
 
-        app.dependency_overrides[core.current_user] = (
-            lambda: (0, "admin")
-        )
-        self.addCleanup(
-            app.dependency_overrides.pop,
-            core.current_user,
-            None
-        )
-
-        response = self.client.get(
+        result = self.client.get(
 
             "/api/ops/delays",
+
+            headers={
+
+                "Authorization":
+                "Bearer " + core.admin_token()
+            }
         )
 
         self.assertEqual(
-            response.status_code,
+            result.status_code,
             200
         )
 
         self.assertEqual(
-            response.json()["count"],
+            result.json()["count"],
             1
+        )
+
+
+    def test_customer_cannot_access_ops(self):
+
+        response = self.client.get(
+
+            "/api/ops/delays",
+
+            headers=auth(self.customer)
+        )
+
+        self.assertEqual(
+            response.status_code,
+            403
+        )
+
+        self.assertEqual(
+            response.json()["error"]["code"],
+            403
+        )
+
+
+    def test_invalid_jwt(self):
+
+        response = self.client.get(
+
+            "/api/ops/delays",
+
+            headers={
+                "Authorization": "Bearer invalid"
+            }
+        )
+
+        self.assertEqual(
+            response.status_code,
+            401
+        )
+
+        self.assertEqual(
+            response.json()["error"]["code"],
+            401
         )
 
 
