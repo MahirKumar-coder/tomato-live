@@ -65,3 +65,12 @@ def root():
 
         "health": "/health"
     }
+
+@app.get("/health", tags=["System"])
+def health():
+
+    return {
+        "ok": True,
+        "status": "healthy",
+        "service": "Tomato Live API"
+    }
