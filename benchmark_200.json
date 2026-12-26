@@ -1,0 +1,21 @@
+{
+    "result": "PASS",
+    "total_orders": 200,
+    "total_riders": 100,
+    "orders_created": 200,
+    "orders_assigned": 200,
+    "orders_delivered": 200,
+    "duplicate_assignments": 0,
+    "capacity_violations": 0,
+    "maximum_rider_load": 2,
+    "location_updates": 927,
+    "total_api_requests": 4129,
+    "http_status_codes": {
+        "200": 3929,
+        "201": 200
+    },
+    "duration_seconds": 64.55,
+    "orders_per_second": 3.1,
+    "p95_api_latency_ms": 1417.61,
+    "p95_assignment_seconds": 24.07
+}
