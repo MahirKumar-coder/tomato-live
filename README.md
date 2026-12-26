@@ -568,3 +568,40 @@ B.Tech Computer Science and Engineering
 Amity University Patna
 
 GitHub: https://github.com/MahirKumar-coder
+
+## Feature Implementation Status
+
+| Requirement | Status |
+|---|---|
+| M1 - JWT Authentication and Roles | Implemented |
+| M2 - Order State Machine | Implemented |
+| M3 - Rider Location Management | Implemented |
+| M4 - Asynchronous Dispatch | Implemented |
+| M5 - Live Tracking and ETA | Implemented |
+| M6 - Payment Webhooks | Implemented |
+| M7 - AI Support | Implemented using local ML |
+| G1 - Integration Tests | Implemented |
+| G2 - Moving Rider Simulator | Implemented |
+| Bonus - Support Rate Limiting | Implemented |
+| Bonus - Route-aware Batching | Not implemented |
+| Bonus - Surge-aware Assignment | Not implemented |
+
+## AI Usage Log
+
+| Tool | Usage |
+|---|---|
+| ChatGPT | Architecture planning and implementation guidance |
+| ChatGPT | Code generation for API, dispatch, tracking and authentication |
+| ChatGPT | Integration testing, debugging and benchmark guidance |
+| ChatGPT | Docker configuration and Railway deployment guidance |
+| ChatGPT | README and architecture documentation |
+
+AI assistance was used throughout development,
+including generating substantial portions of the code.
+I integrated the components, configured the deployment
+and ran project benchmarks.
+
+## Architecture Documentation
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for system design,
+data models, concurrency handling and engineering trade-offs.
